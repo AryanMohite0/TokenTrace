@@ -506,83 +506,77 @@ TokenTrace/
 ## 21. Installation
 
 ### Prerequisites
+- **Git**
 - **Google Chrome `116+`**
-- **Node.js `20+`** (`v26` verified)
-- **Python `3.12+`** (`v3.13` verified; needed only for Developer Mode companion)
-- **Docker Desktop** *(optional — required only for live Zeek capture & Replay Lab Track B)*
+- **Node.js `20+`** (`v26` verified) + `npm`
+- **Python `3.12+`** (`v3.13` verified; needed for Developer Mode companion)
+- **Docker Desktop** *(optional — required only for live Zeek `9.0.2` capture & Replay Lab Track B)*
 
-### 1. Install Frontend Dependencies & Build Chrome Extension
+### Step 1 — Clone Repository & Select Branch
+```powershell
+git clone https://github.com/AryanMohite0/TokenTrace.git
+cd TokenTrace
+git checkout v2-dev
+```
+
+### Step 2 — Install Frontend Dependencies & Build Chrome Extension
+From the repository root (`TokenTrace/`):
 ```powershell
 npm install
 npm run build
 ```
+Verify `dist\extension\manifest.json` and `dist\extension\ui\panel.html` exist.
 
-### 2. Install Python Companion & Upgrade SQLite Database
+### Step 3 — Install Python Companion & Upgrade SQLite Schema
+From the repository root (`TokenTrace/`):
 ```powershell
 python -m venv companion\.venv
 companion\.venv\Scripts\python.exe -m pip install -e "companion[dev]"
 
-cd companion
+Push-Location companion
 .\.venv\Scripts\python.exe -m tokentrace.cli.main db status
 .\.venv\Scripts\python.exe -m tokentrace.cli.main db upgrade
+Pop-Location
+```
+Confirm `db status` prints `"upgraded": true` and `"current_heads": ["0005_phase6_ai_analyses"]`.
+
+### Step 4 — Verify Docker Desktop & Zeek Image Readiness (Optional)
+Start Docker Desktop first, then from the repository root run:
+```powershell
+Push-Location companion
+.\.venv\Scripts\python.exe -m tokentrace.cli.main sensor check
+Pop-Location
 ```
 
-### 3. Configure Environment Variables (Optional)
-Copy [`.env.example`](.env.example) as reference when setting optional Gemini or custom loopback port variables:
+### Step 5 — Optional Environment Variables (Gemini Copilot)
+Refer to [`.env.example`](.env.example). Gemini remains **disabled by default** without affecting Personal Mode, Zeek, or Replay Lab:
 ```powershell
-# Optional Gemini Copilot (kept disabled cleanly when unset)
+# Set in the companion terminal before starting if enabling AI explanations
 $env:TOKENTRACE_GEMINI_ENABLED = "true"
 $env:GEMINI_API_KEY = "<your-gemini-api-key>"
 ```
 
-### 4. Check Docker Desktop & Zeek Readiness (Optional)
-```powershell
-cd companion
-.\.venv\Scripts\python.exe -m tokentrace.cli.main sensor check
-```
-
 ---
 
-## 22. Running Locally
+## 22. Running & Verifying Locally (Complete Step-by-Step Runbook)
 
-1. **Load Extension in Chrome:**
-   - Open `chrome://extensions`, toggle **Developer mode** ON, click **Load unpacked**, and select `dist\extension`.
-   - Copy your 32-character Extension ID from the extension card.
-2. **Start Local FastAPI Companion (Optional — Developer Mode Only):**
-   ```powershell
-   cd companion
-   .\.venv\Scripts\python.exe -m tokentrace.cli.main companion start --extension-id <YOUR_32_CHAR_EXTENSION_ID>
-   ```
-   Copy the one-time `XXXX-XXXX` pairing code printed to stdout (`180s` TTL).
-3. **Run Controlled Loopback Demo Target (`127.0.0.1:4173` & `4174`):**
+Use separate terminals for long-running servers (or run **Phase A** alone for standalone Personal Mode).
+
+### Phase A — Load & Verify Personal Mode + Track A Lab (`http://127.0.0.1:4173/`)
+
+1. **Load the unpacked extension in Chrome:**
+   - Open `chrome://extensions`, toggle **Developer mode** ON, click **Load unpacked**, and select `<repo-root>\dist\extension`.
+   - Copy the **32-character Extension ID** shown on the TokenTrace card (needed in Phase B).
+2. **Start the dual loopback demo servers (Terminal 1, from repo root):**
    ```powershell
    npm run demo
    ```
-   Open `http://127.0.0.1:4173/` in Chrome. Port numbers can be overridden cleanly via `TOKENTRACE_VICTIM_PORT` and `TOKENTRACE_RECEIVER_PORT`.
-
-4. **Preview Side Panel UI Outside Chrome (Visual Development Only):**
-   ```powershell
-   npm run dev
-   ```
-   Opens `http://localhost:5173/` with an explicit `DEV PREVIEW` banner (`chrome.runtime` inactive).
-
-### How to Test the Local Exposure Replay Lab (`http://127.0.0.1:4173/`) — Step-by-Step
-
-1. **Start the dual loopback lab server ([`demo/server.mjs`](demo/server.mjs)):**
-   ```powershell
-   npm run demo
-   ```
-   - Opens the **Victim Page** on `http://127.0.0.1:4173` (writes synthetic token `DEMO_DUMMY_TOKEN` to `localStorage.access_token`) and the **Metadata-Only Receiver** on `http://127.0.0.1:4174` (`/collect`, logging only method, redacted route `/collect/[redacted-segment]`, and byte length).
-2. **Build & load the unpacked extension ([`dist/extension/`](dist/extension/manifest.json)):**
-   ```powershell
-   npm run build
-   ```
-   - Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `dist\extension`.
-3. **Activate Personal Mode monitoring on `http://127.0.0.1:4173/`:**
-   - Navigate Chrome to `http://127.0.0.1:4173/`, click the **TokenTrace** toolbar icon ([`src/panel/App.jsx`](src/panel/App.jsx)), click **Enable monitoring** (`TT_START_MONITORING`), and approve Chrome's host permission prompt.
+   - Starts Victim page at `http://127.0.0.1:4173` (writes synthetic credential `DEMO_DUMMY_TOKEN` into `localStorage.access_token`) and Metadata-Only Receiver at `http://127.0.0.1:4174` (override via `TOKENTRACE_VICTIM_PORT` / `TOKENTRACE_RECEIVER_PORT` if busy).
+3. **Open `http://127.0.0.1:4173/` and enable monitoring:**
+   - Open `http://127.0.0.1:4173/` in Chrome, click the **TokenTrace** toolbar icon ([`src/panel/App.jsx`](src/panel/App.jsx)), click **Enable monitoring** (`TT_START_MONITORING`), and accept Chrome's website permission prompt.
    - [`content/scanner.js`](content/scanner.js) scans `localStorage.access_token`, hashes it via the session HMAC-SHA-256 key (`chrome.storage.session`), and updates the side panel to **`1 Candidate items hashed (this tab)`**.
-4. **Execute Positive & Negative Controls and Verify Side-Panel Behavior:**
-   - Click **Run Track A replay sequence** (or test individual scenario buttons) on `http://127.0.0.1:4173/`, then verify expected results live inside the TokenTrace side panel:
+4. **Execute positive & negative scenarios on `http://127.0.0.1:4173/` and verify:**
+   Click **Run Track A replay sequence** or individual scenario buttons, then verify expected results inside the Chrome side panel:
 
 | Button on `127.0.0.1:4173` | Request Sent to `127.0.0.1:4174/collect` | Expected Result in Side Panel | Implementation Layer |
 |---|---|---|---|
@@ -595,9 +589,47 @@ cd companion
 | **Run Track A replay sequence** | Runs all 6 above (`labSessionId` bar updates) | **`6` findings per sequence run** | Full Track A browser replay suite |
 | **Negative Controls (`P4`, `P5`, `P8`, `P9`)** | `100 KiB + 1 B` binary, benign telemetry, 1-char-changed token, malformed JSON | **`0` new findings & `0` crashes** | Bounds (`MAX_RAW_BODY_BYTES`) & exact HMAC check |
 
-5. **Verify Trust Suppression & Developer Mode Pipeline (Optional):**
-   - Expand any finding card -> click **Details** -> **Mark destination trusted for this site** (`http://127.0.0.1:4174`), then re-click **Query exposure (`P1`)** to confirm trusted origins suppress duplicate alerts (manage/revoke later inside **Privacy & trust**).
-   - Switch to **Developer Mode**, pair with `http://127.0.0.1:8765`, open **Replay Lab**, and optionally click **Run Docker replay** for independent Track B Zeek `9.0.2` verification.
+5. **Verify destination trust suppression & revocation:**
+   - Click **Details** on any finding card -> **Mark destination trusted for this site** (`http://127.0.0.1:4174`), then re-click **Query exposure (`P1`)** to confirm duplicate alerts are suppressed (manage or revoke trust anytime inside **Privacy & trust**).
+
+### Phase B — Connect Developer Mode, FastAPI Companion, Zeek & Replay Lab
+
+1. **Start the loopback companion backend (Terminal 2, from `companion/`):**
+   ```powershell
+   cd companion
+   .\.venv\Scripts\python.exe -m tokentrace.cli.main companion start --extension-id <YOUR_32_CHAR_EXTENSION_ID>
+   ```
+   - Note the printed **One-time Pairing Code** (`XXXX-XXXX`, valid `180s`). Leave this terminal open.
+2. **Verify companion HTTP health (Terminal 3, optional quick check):**
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/v1/health | Select-Object -ExpandProperty Content
+   ```
+   Expected: `{"status":"ok",...,"database_ready":true,"pairing_available":true}`.
+3. **Opt in & pair inside Chrome Developer Mode:**
+   - Switch the side panel from **Personal** to **Developer**, click to opt into Developer Mode, enter `XXXX-XXXX` in **Companion & Zeek** -> click **Pair**, and accept Chrome's `http://127.0.0.1/*` prompt.
+   - Trigger another Track A replay (`P1`) on `127.0.0.1:4173` and verify IndexedDB outbox uploads cleanly to SQLite.
+4. **Verify Timeline & Conservative Correlation:**
+   - Open **Timeline** -> click **Run correlation** -> click **Load timeline** -> click **View provenance** to inspect exact `outside_capture_scope` provenance (`Host Chrome traffic does not pass through Docker eth0 capture`).
+5. **Verify Docker Zeek Sensor & Track B Replay Lab *(requires Docker Desktop)*:**
+   - Open **Companion & Zeek** to check Docker `29.9.2` / Zeek `9.0.2` readiness (or start/stop live `eth0` capture).
+   - Open **Replay Lab** -> click **Refresh** -> choose `HTTP GET/POST + DNS (example.com)` -> click **Run Docker replay** to verify independent Track B observations -> click **Cleanup lab containers** afterward.
+6. **Verify Opt-In Gemini Copilot *(if Step 5 env vars were set)*:**
+   - Open **AI Copilot** -> select a browser exposure -> **Preview sanitized evidence** -> review `allowed_evidence_ids` & digest -> **Approve & ask Gemini**.
+
+### Phase C — Preview UI Outside Chrome & Run Automated Suites
+
+From the repository root (`TokenTrace/`):
+```powershell
+# Production extension build + 96 JS/E2E connectivity tests + 5 React Vitest tests
+npm test
+
+# Full Python backend, Alembic 0005, live Docker Zeek & mocked Gemini test suite (42 tests)
+companion\.venv\Scripts\python.exe -m compileall -q companion\src
+companion\.venv\Scripts\python.exe -m pytest -v companion\tests
+
+# Optional offline UI layout preview server at http://localhost:5173/ (DEV PREVIEW only)
+npm run dev
+```
 
 ---
 
