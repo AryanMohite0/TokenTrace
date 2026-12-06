@@ -16,6 +16,7 @@
   - [`token-trace-personal-mode.png`](../assets/readme/token-trace-personal-mode.png) (`653,332` bytes) — Production React Personal Mode dashboard & expanded finding card.
   - [`token-trace-developer-mode.png`](../assets/readme/token-trace-developer-mode.png) (`427,656` bytes) — Production React Developer Mode overview, companion status, Zeek sensor & Timeline provenance (`outside_capture_scope`).
   - [`token-trace-investigation-lab.png`](../assets/readme/token-trace-investigation-lab.png) (`473,094` bytes) — Production React Exposure Replay Lab showing independent Track A & Track B telemetry counts.
+  - [`token-trace-track-a-live-prototype.jpg`](../assets/readme/token-trace-track-a-live-prototype.jpg) (`93,536` bytes) — Live desktop Chrome capture showing `http://127.0.0.1:4173` Track A Replay Lab running beside the live unpacked MV3 React side panel (`1 Candidate items hashed`, `POST http://127.0.0.1:4174` findings).
 - **[`docs/v2/README.md`](README.md):** Updated index linking this completion report.
 
 ---

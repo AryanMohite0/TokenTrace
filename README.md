@@ -83,6 +83,20 @@ Captured directly from the production React bundle (`dist/extension/ui/panel.htm
   </tr>
 </table>
 
+<br />
+
+### Live Desktop Chrome Prototype (`http://127.0.0.1:4173` + Chrome Side Panel)
+
+<div align="center">
+  <a href="docs/assets/readme/token-trace-track-a-live-prototype.jpg">
+    <img src="docs/assets/readme/token-trace-track-a-live-prototype.jpg" alt="Real Desktop Chrome running TokenTrace Track A Loopback Replay Lab at http://127.0.0.1:4173 alongside the live TokenTrace MV3 Side Panel" width="100%" />
+  </a>
+  <br />
+  <sub>
+    <strong>Actual Chrome Browser Capture:</strong> Left — Track A Loopback Victim (<code><a href="demo/server.mjs">demo/server.mjs</a></code> on <code>http://127.0.0.1:4173</code>) after running 6 synthetic exposure scenarios with <code>localStorage.access_token</code>; Right — live unpacked MV3 React side panel displaying <code>1 Candidate items hashed</code> and real-time <code>POST http://127.0.0.1:4174</code> exposure findings.
+  </sub>
+</div>
+
 ---
 
 ## 5. What Is TokenTrace?
@@ -544,11 +558,46 @@ cd companion
    ```powershell
    npm run demo
    ```
+   Open `http://127.0.0.1:4173/` in Chrome. Port numbers can be overridden cleanly via `TOKENTRACE_VICTIM_PORT` and `TOKENTRACE_RECEIVER_PORT`.
+
 4. **Preview Side Panel UI Outside Chrome (Visual Development Only):**
    ```powershell
    npm run dev
    ```
    Opens `http://localhost:5173/` with an explicit `DEV PREVIEW` banner (`chrome.runtime` inactive).
+
+### How to Test the Local Exposure Replay Lab (`http://127.0.0.1:4173/`) — Step-by-Step
+
+1. **Start the dual loopback lab server ([`demo/server.mjs`](demo/server.mjs)):**
+   ```powershell
+   npm run demo
+   ```
+   - Opens the **Victim Page** on `http://127.0.0.1:4173` (writes synthetic token `DEMO_DUMMY_TOKEN` to `localStorage.access_token`) and the **Metadata-Only Receiver** on `http://127.0.0.1:4174` (`/collect`, logging only method, redacted route `/collect/[redacted-segment]`, and byte length).
+2. **Build & load the unpacked extension ([`dist/extension/`](dist/extension/manifest.json)):**
+   ```powershell
+   npm run build
+   ```
+   - Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `dist\extension`.
+3. **Activate Personal Mode monitoring on `http://127.0.0.1:4173/`:**
+   - Navigate Chrome to `http://127.0.0.1:4173/`, click the **TokenTrace** toolbar icon ([`src/panel/App.jsx`](src/panel/App.jsx)), click **Enable monitoring** (`TT_START_MONITORING`), and approve Chrome's host permission prompt.
+   - [`content/scanner.js`](content/scanner.js) scans `localStorage.access_token`, hashes it via the session HMAC-SHA-256 key (`chrome.storage.session`), and updates the side panel to **`1 Candidate items hashed (this tab)`**.
+4. **Execute Positive & Negative Controls and Verify Side-Panel Behavior:**
+   - Click **Run Track A replay sequence** (or test individual scenario buttons) on `http://127.0.0.1:4173/`, then verify expected results live inside the TokenTrace side panel:
+
+| Button on `127.0.0.1:4173` | Request Sent to `127.0.0.1:4174/collect` | Expected Result in Side Panel | Implementation Layer |
+|---|---|---|---|
+| **Query exposure (`P1`)** | `GET` w/ `?token=...` | **`HIGH PRIORITY` finding** (`exact_hmac_fingerprint`) | [`lib/core.js`](lib/core.js) URL parser |
+| **JSON body exposure (`P2`)** | `POST` nested JSON `{ nested: { session } }` | **`HIGH PRIORITY` finding** | [`background/service-worker.js`](background/service-worker.js) `inspectRequest` |
+| **Form body exposure (`P3`)** | `POST` `application/x-www-form-urlencoded` | **`HIGH PRIORITY` finding** | `requestBody.formData` / raw form extraction |
+| **Base64 exposure** | `POST` JSON w/ `btoa(token)` | **`HIGH PRIORITY` finding** | Reversible bounded Base64 variant matching |
+| **Path segment exposure** | `GET /collect/<base64url>` | **`HIGH PRIORITY` finding** | Token-like path segment + Base64URL match |
+| **CORS preflight + POST** | `OPTIONS` + `POST` custom header | **`HIGH PRIORITY` finding** | Pre-flighted cross-port attribution check |
+| **Run Track A replay sequence** | Runs all 6 above (`labSessionId` bar updates) | **`6` findings per sequence run** | Full Track A browser replay suite |
+| **Negative Controls (`P4`, `P5`, `P8`, `P9`)** | `100 KiB + 1 B` binary, benign telemetry, 1-char-changed token, malformed JSON | **`0` new findings & `0` crashes** | Bounds (`MAX_RAW_BODY_BYTES`) & exact HMAC check |
+
+5. **Verify Trust Suppression & Developer Mode Pipeline (Optional):**
+   - Expand any finding card -> click **Details** -> **Mark destination trusted for this site** (`http://127.0.0.1:4174`), then re-click **Query exposure (`P1`)** to confirm trusted origins suppress duplicate alerts (manage/revoke later inside **Privacy & trust**).
+   - Switch to **Developer Mode**, pair with `http://127.0.0.1:8765`, open **Replay Lab**, and optionally click **Run Docker replay** for independent Track B Zeek `9.0.2` verification.
 
 ---
 
