@@ -7,12 +7,25 @@ import {
   isUnapprovedDestination,
   normalizeExactOrigin
 } from "../lib/core.js";
+import { createBrowserExposureEvent } from "../lib/events.js";
+import { createOutbox } from "../lib/outbox.js";
+import {
+  DEFAULT_COMPANION_URL,
+  EXTENSION_CLIENT_HEADER,
+  createChromeAlarmsScheduler,
+  createHttpCompanionTransport,
+  createOutboxUploader,
+  validateCompanionBaseUrl
+} from "../lib/uploader.js";
 
 const KEY_NAME = "tt_hmac_key_b64";
 const VAULT_NAME = "tt_fingerprint_vault";
 const ALERTS_NAME = "tt_alerts";
 const MONITORED_NAME = "tt_monitored_tabs";
 const TRUST_NAME = "tt_trusted_origins";
+const DEV_MODE_NAME = "tt_developer_mode";
+const COMPANION_SESSION_NAME = "tt_companion_session";
+const COMPANION_ORIGIN_PERMISSION = "http://127.0.0.1/*";
 const HOST_ORIGINS = ["http://*/*", "https://*/*"];
 const WEB_REQUEST_FILTER = { urls: HOST_ORIGINS };
 const WEB_REQUEST_EXTRA_INFO = ["requestBody"];
@@ -164,6 +177,223 @@ async function registerFingerprintSnapshot(tabId, sourceOrigin, senderUrl, candi
   });
 }
 
+const outbox = createOutbox();
+const outboxScheduler = createChromeAlarmsScheduler();
+
+async function getCompanionSession() {
+  try {
+    const data = await chrome.storage.session.get(COMPANION_SESSION_NAME);
+    const raw = data?.[COMPANION_SESSION_NAME];
+    if (!raw || typeof raw !== "object") return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+async function clearCompanionSession({ markExpired = false, companionUrl = DEFAULT_COMPANION_URL } = {}) {
+  try {
+    if (markExpired) {
+      await chrome.storage.session.set({
+        [COMPANION_SESSION_NAME]: {
+          token: null,
+          sessionId: null,
+          expiresAt: null,
+          companionUrl,
+          expired: true
+        }
+      });
+    } else {
+      await chrome.storage.session.remove(COMPANION_SESSION_NAME);
+    }
+  } catch {}
+}
+
+async function getSafeCompanionStatus() {
+  const session = await getCompanionSession();
+  if (!session) {
+    return { connected: false, status: "disconnected", expiresAt: null, companionUrl: DEFAULT_COMPANION_URL };
+  }
+  if (session.expired || !session.token) {
+    return {
+      connected: false,
+      status: session.expired ? "expired" : "disconnected",
+      expiresAt: null,
+      companionUrl: session.companionUrl || DEFAULT_COMPANION_URL
+    };
+  }
+  const expMs = session.expiresAt ? Date.parse(session.expiresAt) : NaN;
+  if (Number.isNaN(expMs) || Date.now() >= expMs) {
+    await clearCompanionSession({ markExpired: true, companionUrl: session.companionUrl || DEFAULT_COMPANION_URL });
+    return {
+      connected: false,
+      status: "expired",
+      expiresAt: null,
+      companionUrl: session.companionUrl || DEFAULT_COMPANION_URL
+    };
+  }
+  return {
+    connected: true,
+    status: "connected",
+    expiresAt: session.expiresAt,
+    companionUrl: session.companionUrl || DEFAULT_COMPANION_URL
+  };
+}
+
+async function getLiveCompanionStatus() {
+  const baseStatus = await getSafeCompanionStatus();
+  if (!baseStatus.connected) return baseStatus;
+
+  const devMode = await getDeveloperModeConfig();
+  if (!devMode.enabled) return baseStatus;
+
+  const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+  if (!hasLoopback) {
+    return {
+      connected: false,
+      status: "unavailable",
+      reachable: false,
+      reason: "loopback_permission_missing",
+      expiresAt: baseStatus.expiresAt,
+      companionUrl: baseStatus.companionUrl
+    };
+  }
+
+  const baseUrl = validateCompanionBaseUrl(baseStatus.companionUrl || DEFAULT_COMPANION_URL);
+  if (!baseUrl) {
+    return {
+      connected: false,
+      status: "unavailable",
+      reachable: false,
+      reason: "invalid_companion_url",
+      expiresAt: baseStatus.expiresAt,
+      companionUrl: DEFAULT_COMPANION_URL
+    };
+  }
+
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/health`, {
+      method: "GET",
+      signal: controller ? controller.signal : undefined
+    });
+    if (!res.ok) {
+      return {
+        connected: false,
+        status: "unavailable",
+        reachable: false,
+        reason: `http_${res.status}`,
+        expiresAt: baseStatus.expiresAt,
+        companionUrl: baseUrl
+      };
+    }
+    const health = await res.json().catch(() => ({}));
+    if (health?.database_ready === false) {
+      return {
+        connected: false,
+        status: "unavailable",
+        reachable: true,
+        reason: "database_not_ready",
+        expiresAt: baseStatus.expiresAt,
+        companionUrl: baseUrl
+      };
+    }
+    return {
+      ...baseStatus,
+      reachable: true,
+      companionUrl: baseUrl
+    };
+  } catch {
+    return {
+      connected: false,
+      status: "unavailable",
+      reachable: false,
+      reason: "companion_unreachable",
+      expiresAt: baseStatus.expiresAt,
+      companionUrl: baseUrl
+    };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+const outboxUploader = createOutboxUploader({
+  outbox,
+  transport: createHttpCompanionTransport({
+    getSession: async () => {
+      const session = await getCompanionSession();
+      if (!session || !session.token) return null;
+      const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+      if (!hasLoopback) return null;
+      return session;
+    },
+    onAuthInvalid: async reason => {
+      const existing = await getCompanionSession();
+      await clearCompanionSession({
+        markExpired: reason === "session_expired" || reason === "http_401" || reason === "http_403",
+        companionUrl: existing?.companionUrl || DEFAULT_COMPANION_URL
+      });
+    }
+  }),
+  scheduler: outboxScheduler
+});
+
+function normalizeDeveloperMode(raw) {
+  if (!raw || typeof raw !== "object" || raw.enabled !== true) {
+    return { enabled: false, optedInAt: null };
+  }
+  return {
+    enabled: true,
+    optedInAt: typeof raw.optedInAt === "string" && raw.optedInAt ? raw.optedInAt : null
+  };
+}
+
+async function getDeveloperModeConfig() {
+  try {
+    const data = await chrome.storage.local.get(DEV_MODE_NAME);
+    return normalizeDeveloperMode(data?.[DEV_MODE_NAME]);
+  } catch {
+    return { enabled: false, optedInAt: null };
+  }
+}
+
+async function handleDeveloperExposure(alert) {
+  const devMode = await getDeveloperModeConfig();
+  if (!devMode.enabled) return { skipped: true };
+
+  const created = createBrowserExposureEvent(alert);
+  if (!created.ok) {
+    console.warn("TokenTrace could not build browser exposure event:", String(created.error || "invalid").slice(0, 160));
+    return { ok: false, reason: "invalid_event" };
+  }
+  const queued = await outbox.enqueue(created.event);
+  if (!queued.ok && queued.reason === "queue_full") {
+    console.warn("TokenTrace Developer Mode outbox is full; overflow recorded.");
+  }
+  if (queued.ok && (await outboxUploader.isTransportConnected())) {
+    void outboxUploader.flushOnce().catch(() => {});
+  }
+  return queued;
+}
+
+async function reconcileOutboxLifecycle() {
+  outboxScheduler.registerListener(() => outboxUploader.flushOnce());
+  const devMode = await getDeveloperModeConfig();
+  if (devMode.enabled) {
+    await outbox.pruneExpired();
+    await outbox.recoverExpiredLeases();
+  }
+  if (devMode.enabled && (await outboxUploader.isTransportConnected())) {
+    const stats = await outbox.getStats();
+    if (stats.pendingCount > 0) {
+      void outboxUploader.flushOnce().catch(() => {});
+    }
+  } else {
+    await outboxScheduler.clear().catch(() => {});
+  }
+}
+
 async function getTrustedOrigins(sourceOrigin) {
   const data = await chrome.storage.local.get(TRUST_NAME);
   const map = data[TRUST_NAME] || {};
@@ -235,6 +465,9 @@ async function inspectRequest(details) {
         requestId: details.requestId
       });
       await saveAlert(alert);
+      void enqueue("outbox", () => handleDeveloperExposure(alert)).catch(error => {
+        console.warn("TokenTrace outbox enqueue error:", String(error?.message || error).slice(0, 160));
+      });
       return; // One finding per request is sufficient for the MVP.
     }
   }
@@ -340,14 +573,16 @@ async function reconcileWebRequestObserver() {
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.storage.session.clear();
   await getOrCreateSessionKey();
-  const existing = await chrome.storage.local.get([ALERTS_NAME, TRUST_NAME]);
+  const existing = await chrome.storage.local.get([ALERTS_NAME, TRUST_NAME, DEV_MODE_NAME]);
   await chrome.storage.local.remove(MONITORED_NAME);
   await chrome.storage.local.set({
     [ALERTS_NAME]: Array.isArray(existing[ALERTS_NAME]) ? existing[ALERTS_NAME].slice(0, MAX_ALERTS) : [],
     [TRUST_NAME]: existing[TRUST_NAME] && typeof existing[TRUST_NAME] === "object" && !Array.isArray(existing[TRUST_NAME])
-      ? existing[TRUST_NAME] : {}
+      ? existing[TRUST_NAME] : {},
+    [DEV_MODE_NAME]: normalizeDeveloperMode(existing[DEV_MODE_NAME])
   });
   await reconcileWebRequestObserver();
+  void enqueue("outbox", reconcileOutboxLifecycle).catch(() => {});
 });
 chrome.runtime.onStartup.addListener(async () => {
   // Tab IDs and storage.session contents do not survive a browser restart as a valid monitoring session.
@@ -355,6 +590,7 @@ chrome.runtime.onStartup.addListener(async () => {
   await chrome.storage.session.clear();
   await getOrCreateSessionKey();
   await reconcileWebRequestObserver();
+  void enqueue("outbox", reconcileOutboxLifecycle).catch(() => {});
 });
 
 chrome.action.onClicked.addListener(async tab => {
@@ -365,10 +601,16 @@ chrome.action.onClicked.addListener(async tab => {
   }
 });
 
+if (typeof chrome.sidePanel?.setPanelBehavior === "function") {
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+}
+
 // Attempt synchronous top-level registration so MV3 wake-ups work immediately when permissions are persisted;
 // missing optional host permissions fail safely without interrupting downstream listener registration.
 registerWebRequestObserver();
+outboxScheduler.registerListener(() => outboxUploader.flushOnce());
 void enqueue("permissions", reconcileWebRequestObserver);
+void enqueue("outbox", reconcileOutboxLifecycle).catch(() => {});
 
 chrome.permissions.onAdded.addListener(() => {
   void enqueue("permissions", async () => {
@@ -491,8 +733,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "TT_GET_STATE") {
     (async () => {
-      const [alertsData, monitored, vaultData] = await Promise.all([
-        chrome.storage.local.get(ALERTS_NAME), getMonitoredTabs(), chrome.storage.session.get(VAULT_NAME)
+      const [alertsData, monitored, vaultData, developerMode, companionStatus, outboxStats] = await Promise.all([
+        chrome.storage.local.get(ALERTS_NAME),
+        getMonitoredTabs(),
+        chrome.storage.session.get(VAULT_NAME),
+        getDeveloperModeConfig(),
+        getSafeCompanionStatus(),
+        enqueue("outbox", () => outbox.getStats()).catch(() => ({
+          available: false,
+          queuedCount: 0,
+          pendingCount: 0,
+          inFlightCount: 0,
+          exhaustedCount: 0,
+          overflowCount: 0,
+          expiredCount: 0,
+          ackedCount: 0,
+          isFull: false,
+          totalBytes: 0,
+          lastErrorCode: "outbox_unavailable",
+          maxQueuedEvents: outbox.limits.maxQueuedEvents
+        }))
       ]);
       const tabId = parseTabId(message.tabId);
       const records = tabId >= 0
@@ -504,9 +764,508 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         monitored: tabId >= 0 ? Boolean(monitored[String(tabId)]) : false,
         origin: tabId >= 0 ? (monitored[String(tabId)] || null) : null,
         candidateCount: new Set(Object.values(records).map(record => `${record.sourceType}:${record.sourceLabel}`)).size,
-        alerts
+        alerts,
+        developerMode,
+        companion: companionStatus,
+        outbox: outboxStats
       });
     })().catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message.type === "TT_GET_DEVELOPER_STATE") {
+    enqueue("outbox", async () => {
+      const [developerMode, companionStatus, stats] = await Promise.all([
+        getDeveloperModeConfig(),
+        getLiveCompanionStatus(),
+        outbox.getStats()
+      ]);
+      return {
+        ok: true,
+        developerMode,
+        companion: companionStatus,
+        outbox: stats,
+        delivery: outboxUploader.getDeliveryStats()
+      };
+    })
+      .then(res => sendResponse(res))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message.type === "TT_PAIR_COMPANION") {
+    enqueue("outbox", async () => {
+      const devMode = await getDeveloperModeConfig();
+      if (!devMode.enabled) throw new Error("Enable Developer Mode before pairing the local companion.");
+      const baseUrl = validateCompanionBaseUrl(message.companionUrl || DEFAULT_COMPANION_URL);
+      if (!baseUrl) throw new Error("Companion URL must use IPv4 loopback 127.0.0.1 with an explicit port.");
+      const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+      if (!hasLoopback) throw new Error("Local loopback permission (127.0.0.1) is required before pairing.");
+
+      const pairingCode = typeof message.pairingCode === "string" ? message.pairingCode.trim() : "";
+      if (!pairingCode) throw new Error("Enter the one-time pairing code displayed by the companion.");
+
+      let res;
+      try {
+        res = await fetch(`${baseUrl}/api/v1/pair`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-TokenTrace-Client": EXTENSION_CLIENT_HEADER
+          },
+          body: JSON.stringify({ pairing_code: pairingCode })
+        });
+      } catch {
+        throw new Error("Could not reach local TokenTrace companion on 127.0.0.1.");
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data?.access_token !== "string" || !data.access_token) {
+        throw new Error(data?.detail || "Companion pairing failed.");
+      }
+
+      await chrome.storage.session.set({
+        [COMPANION_SESSION_NAME]: {
+          token: data.access_token,
+          sessionId: String(data.session_id || ""),
+          expiresAt: String(data.expires_at || ""),
+          companionUrl: baseUrl,
+          expired: false
+        }
+      });
+
+      const flushResult = await outboxUploader.flushOnce();
+      return {
+        ok: true,
+        companion: await getSafeCompanionStatus(),
+        outbox: await outbox.getStats(),
+        flush: flushResult
+      };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (message.type === "TT_DISCONNECT_COMPANION") {
+    enqueue("outbox", async () => {
+      const session = await getCompanionSession();
+      if (session?.token && session?.companionUrl) {
+        const baseUrl = validateCompanionBaseUrl(session.companionUrl);
+        if (baseUrl) {
+          await fetch(`${baseUrl}/api/v1/pairing/revoke`, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${session.token}`,
+              "X-TokenTrace-Client": EXTENSION_CLIENT_HEADER
+            }
+          }).catch(() => {});
+        }
+      }
+      await clearCompanionSession({ markExpired: false });
+      await outboxScheduler.clear().catch(() => {});
+      return {
+        ok: true,
+        companion: await getSafeCompanionStatus(),
+        outbox: await outbox.getStats()
+      };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (message.type === "TT_FLUSH_OUTBOX") {
+    enqueue("outbox", async () => {
+      const flushResult = await outboxUploader.flushOnce();
+      return {
+        ok: flushResult.ok,
+        flush: flushResult,
+        companion: await getSafeCompanionStatus(),
+        outbox: await outbox.getStats()
+      };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (
+    message.type === "TT_GET_NETWORK_SENSOR_STATUS" ||
+    message.type === "TT_START_NETWORK_SENSOR" ||
+    message.type === "TT_STOP_NETWORK_SENSOR"
+  ) {
+    enqueue("outbox", async () => {
+      const devMode = await getDeveloperModeConfig();
+      if (!devMode.enabled) {
+        return { ok: false, error: "Developer Mode is disabled." };
+      }
+      const session = await getCompanionSession();
+      const status = await getSafeCompanionStatus();
+      if (!status.connected || !session?.token) {
+        return { ok: false, error: "Local companion is not connected." };
+      }
+      const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+      if (!hasLoopback) {
+        return { ok: false, error: "Local loopback permission (127.0.0.1) is required." };
+      }
+      const baseUrl = validateCompanionBaseUrl(session.companionUrl || DEFAULT_COMPANION_URL);
+      if (!baseUrl) {
+        return { ok: false, error: "Invalid companion URL." };
+      }
+
+      const headers = {
+        "Authorization": `Bearer ${session.token}`,
+        "X-TokenTrace-Client": EXTENSION_CLIENT_HEADER
+      };
+      let url = `${baseUrl}/api/v1/network-sensor/status`;
+      let init = { method: "GET", headers };
+
+      if (message.type === "TT_START_NETWORK_SENSOR") {
+        url = `${baseUrl}/api/v1/network-sensor/start`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ interface: "eth0", capture_mode: "docker_eth0" })
+        };
+      } else if (message.type === "TT_STOP_NETWORK_SENSOR") {
+        url = `${baseUrl}/api/v1/network-sensor/stop`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        };
+      }
+
+      let res;
+      try {
+        res = await fetch(url, init);
+      } catch {
+        return { ok: false, error: "Could not reach local TokenTrace companion." };
+      }
+
+      if (res.status === 401) {
+        await clearCompanionSession({ markExpired: true, companionUrl: baseUrl });
+        return { ok: false, error: "Companion session expired. Please re-pair." };
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        return { ok: false, error: data?.detail || "Access denied by companion (HTTP 403). Check Extension ID alignment." };
+      }
+      if (!res.ok) {
+        return { ok: false, error: data?.detail || "Network sensor request failed.", sensor: data };
+      }
+      if (message.type === "TT_GET_NETWORK_SENSOR_STATUS") {
+        return { ok: true, sensor: data };
+      }
+      // Refresh full sensor status after start/stop
+      const statusRes = await fetch(`${baseUrl}/api/v1/network-sensor/status`, { method: "GET", headers }).catch(() => null);
+      const latestSensor = statusRes && statusRes.ok ? await statusRes.json().catch(() => null) : null;
+      return { ok: true, sensor: latestSensor || { latest_run: data } };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (
+    message.type === "TT_RUN_CORRELATION" ||
+    message.type === "TT_GET_TIMELINE"
+  ) {
+    enqueue("outbox", async () => {
+      const devMode = await getDeveloperModeConfig();
+      if (!devMode.enabled) {
+        return { ok: false, error: "Developer Mode is disabled." };
+      }
+      const session = await getCompanionSession();
+      const status = await getSafeCompanionStatus();
+      if (!status.connected || !session?.token) {
+        return { ok: false, error: "Local companion is not connected." };
+      }
+      const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+      if (!hasLoopback) {
+        return { ok: false, error: "Local loopback permission (127.0.0.1) is required." };
+      }
+      const baseUrl = validateCompanionBaseUrl(session.companionUrl || DEFAULT_COMPANION_URL);
+      if (!baseUrl) {
+        return { ok: false, error: "Invalid companion URL." };
+      }
+
+      const headers = {
+        "Authorization": `Bearer ${session.token}`,
+        "X-TokenTrace-Client": EXTENSION_CLIENT_HEADER
+      };
+
+      let url;
+      let init;
+      if (message.type === "TT_RUN_CORRELATION") {
+        const winSec = Math.max(1, Math.min(300, Number(message.timeWindowSeconds) || 10));
+        url = `${baseUrl}/api/v1/correlations/run`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ time_window_seconds: winSec })
+        };
+      } else {
+        const limit = Math.max(1, Math.min(100, Number(message.limit) || 25));
+        const params = new URLSearchParams({ limit: String(limit) });
+        if (typeof message.outcome === "string" && message.outcome.trim()) {
+          params.set("outcome", message.outcome.trim());
+        }
+        url = `${baseUrl}/api/v1/timeline?${params.toString()}`;
+        init = { method: "GET", headers };
+      }
+
+      let res;
+      try {
+        res = await fetch(url, init);
+      } catch {
+        return { ok: false, error: "Could not reach local TokenTrace companion." };
+      }
+
+      if (res.status === 401) {
+        await clearCompanionSession({ markExpired: true, companionUrl: baseUrl });
+        return { ok: false, error: "Companion session expired. Please re-pair." };
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        return { ok: false, error: data?.detail || "Access denied by companion (HTTP 403). Check Extension ID alignment." };
+      }
+      if (!res.ok) {
+        return { ok: false, error: data?.detail || "Correlation request failed." };
+      }
+      if (message.type === "TT_RUN_CORRELATION") {
+        const tlRes = await fetch(`${baseUrl}/api/v1/timeline?limit=25`, { method: "GET", headers }).catch(() => null);
+        const timeline = tlRes && tlRes.ok ? await tlRes.json().catch(() => null) : null;
+        return { ok: true, result: data, timeline };
+      }
+      return { ok: true, timeline: data };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (
+    message.type === "TT_GET_LAB_STATUS" ||
+    message.type === "TT_START_LAB_SESSION" ||
+    message.type === "TT_RUN_DOCKER_REPLAY" ||
+    message.type === "TT_CLEANUP_LAB"
+  ) {
+    enqueue("outbox", async () => {
+      const devMode = await getDeveloperModeConfig();
+      if (!devMode.enabled) {
+        return { ok: false, error: "Developer Mode is disabled." };
+      }
+      const session = await getCompanionSession();
+      const status = await getSafeCompanionStatus();
+      if (!status.connected || !session?.token) {
+        return { ok: false, error: "Local companion is not connected." };
+      }
+      const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+      if (!hasLoopback) {
+        return { ok: false, error: "Local loopback permission (127.0.0.1) is required." };
+      }
+      const baseUrl = validateCompanionBaseUrl(session.companionUrl || DEFAULT_COMPANION_URL);
+      if (!baseUrl) {
+        return { ok: false, error: "Invalid companion URL." };
+      }
+
+      const headers = {
+        "Authorization": `Bearer ${session.token}`,
+        "X-TokenTrace-Client": EXTENSION_CLIENT_HEADER
+      };
+      let url = `${baseUrl}/api/v1/lab/status`;
+      let init = { method: "GET", headers };
+
+      if (message.type === "TT_START_LAB_SESSION") {
+        url = `${baseUrl}/api/v1/lab/session`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        };
+      } else if (message.type === "TT_RUN_DOCKER_REPLAY") {
+        url = `${baseUrl}/api/v1/lab/replay-docker`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ scenario: "http_get_post_dns", duration_seconds: 30 })
+        };
+      } else if (message.type === "TT_CLEANUP_LAB") {
+        url = `${baseUrl}/api/v1/lab/cleanup`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        };
+      }
+
+      let res;
+      try {
+        res = await fetch(url, init);
+      } catch {
+        return { ok: false, error: "Could not reach local TokenTrace companion." };
+      }
+
+      if (res.status === 401) {
+        await clearCompanionSession({ markExpired: true, companionUrl: baseUrl });
+        return { ok: false, error: "Companion session expired. Please re-pair." };
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        return { ok: false, error: data?.detail || "Access denied by companion (HTTP 403). Check Extension ID alignment." };
+      }
+      if (!res.ok) {
+        return { ok: false, error: data?.detail || "Replay lab request failed." };
+      }
+      const tlRes = await fetch(`${baseUrl}/api/v1/timeline?limit=25`, { method: "GET", headers }).catch(() => null);
+      const timeline = tlRes && tlRes.ok ? await tlRes.json().catch(() => null) : null;
+      return { ok: true, lab: data, timeline };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (
+    message.type === "TT_GET_AI_STATUS" ||
+    message.type === "TT_GET_AI_ANALYSES" ||
+    message.type === "TT_PREVIEW_AI_ANALYSIS" ||
+    message.type === "TT_RUN_AI_ANALYSIS"
+  ) {
+    enqueue("outbox", async () => {
+      const devMode = await getDeveloperModeConfig();
+      if (!devMode.enabled) {
+        return { ok: false, error: "Developer Mode is disabled." };
+      }
+      const session = await getCompanionSession();
+      const status = await getSafeCompanionStatus();
+      if (!status.connected || !session?.token) {
+        return { ok: false, error: "Local companion is not connected." };
+      }
+      const hasLoopback = await chrome.permissions.contains({ origins: [COMPANION_ORIGIN_PERMISSION] }).catch(() => false);
+      if (!hasLoopback) {
+        return { ok: false, error: "Local loopback permission (127.0.0.1) is required." };
+      }
+      const baseUrl = validateCompanionBaseUrl(session.companionUrl || DEFAULT_COMPANION_URL);
+      if (!baseUrl) {
+        return { ok: false, error: "Invalid companion URL." };
+      }
+
+      const headers = {
+        "Authorization": `Bearer ${session.token}`,
+        "X-TokenTrace-Client": EXTENSION_CLIENT_HEADER
+      };
+
+      let url = `${baseUrl}/api/v1/ai/status`;
+      let init = { method: "GET", headers };
+
+      if (message.type === "TT_GET_AI_ANALYSES") {
+        const params = new URLSearchParams();
+        const limit = Number.isInteger(message.limit) ? Math.min(Math.max(message.limit, 1), 100) : 10;
+        params.set("limit", String(limit));
+        const eventId = typeof message.browserEventId === "string" ? message.browserEventId.trim() : "";
+        if (eventId) params.set("browser_event_id", eventId);
+        url = `${baseUrl}/api/v1/ai/analyses?${params.toString()}`;
+      } else if (message.type === "TT_PREVIEW_AI_ANALYSIS") {
+        const eventId = typeof message.browserEventId === "string" ? message.browserEventId.trim() : "";
+        if (!eventId) return { ok: false, error: "Select a browser exposure incident first." };
+        url = `${baseUrl}/api/v1/ai/preview`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ browser_event_id: eventId })
+        };
+      } else if (message.type === "TT_RUN_AI_ANALYSIS") {
+        const eventId = typeof message.browserEventId === "string" ? message.browserEventId.trim() : "";
+        const digest = typeof message.previewDigest === "string" ? message.previewDigest.trim() : "";
+        if (message.consentGranted !== true || !eventId || !digest) {
+          return { ok: false, error: "Review the sanitized preview and grant explicit consent first." };
+        }
+        url = `${baseUrl}/api/v1/ai/analyze`;
+        init = {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            browser_event_id: eventId,
+            consent_granted: true,
+            preview_digest: digest
+          })
+        };
+      }
+
+      let res;
+      try {
+        res = await fetch(url, init);
+      } catch {
+        return { ok: false, error: "Could not reach local TokenTrace companion." };
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
+          await clearCompanionSession({ markExpired: true, companionUrl: baseUrl });
+          return { ok: false, error: "Companion session expired. Please re-pair." };
+        }
+        const errBody = await res.json().catch(() => ({}));
+        return { ok: false, error: errBody?.detail || "Gemini Copilot request denied." };
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data?.detail || "Gemini Copilot request failed.", errorCode: data?.errorCode || null };
+      }
+      if (message.type === "TT_GET_AI_STATUS") return { ok: true, aiStatus: data };
+      if (message.type === "TT_GET_AI_ANALYSES") {
+        return {
+          ok: true,
+          analyses: Array.isArray(data?.items) ? data.items : [],
+          total: Number(data?.total || 0)
+        };
+      }
+      if (message.type === "TT_PREVIEW_AI_ANALYSIS") return { ok: true, preview: data };
+      return { ok: true, analysis: data };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (message.type === "TT_SET_DEVELOPER_MODE") {
+    if (typeof message.enabled !== "boolean") {
+      sendResponse({ ok: false, error: "Invalid Developer Mode preference." });
+      return;
+    }
+    enqueue("outbox", async () => {
+      const nextPref = message.enabled
+        ? { enabled: true, optedInAt: new Date().toISOString() }
+        : { enabled: false, optedInAt: null };
+      await chrome.storage.local.set({ [DEV_MODE_NAME]: nextPref });
+      if (!message.enabled && message.clearQueued === true) {
+        await outbox.clearAll();
+      } else if (message.enabled) {
+        await outbox.pruneExpired();
+        await outbox.recoverExpiredLeases();
+      }
+      const stats = await outbox.getStats();
+      return { ok: true, developerMode: nextPref, outbox: stats };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
+    return true;
+  }
+
+  if (message.type === "TT_CLEAR_OUTBOX") {
+    enqueue("outbox", async () => {
+      const cleared = await outbox.clearAll();
+      if (!cleared.ok) throw new Error(cleared.error || "Could not clear queued events.");
+      return { ok: true, outbox: await outbox.getStats() };
+    })
+      .then(res => sendResponse(res))
+      .catch(error => sendResponse({ ok: false, error: String(error?.message || error).slice(0, 160) }));
     return true;
   }
 
@@ -544,6 +1303,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       await chrome.storage.local.set({ [TRUST_NAME]: trusted });
     })
       .then(() => sendResponse({ ok: true }))
+      .catch(error => sendResponse({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
+
+  if (message.type === "TT_REVOKE_TRUST_DESTINATION") {
+    enqueue("trust", async () => {
+      const sourceOrigin = normalizeExactOrigin(message.sourceOrigin);
+      const destinationOrigin = normalizeExactOrigin(message.destinationOrigin);
+      if (!sourceOrigin || !destinationOrigin) throw new Error("Only exact HTTP/HTTPS origins can be modified.");
+      const data = await chrome.storage.local.get(TRUST_NAME);
+      const trusted = data[TRUST_NAME] && typeof data[TRUST_NAME] === "object" && !Array.isArray(data[TRUST_NAME])
+        ? { ...data[TRUST_NAME] } : {};
+      const existingList = Array.isArray(trusted[sourceOrigin]) ? trusted[sourceOrigin] : [];
+      const nextList = existingList.filter(item => item !== destinationOrigin);
+      if (nextList.length > 0) {
+        trusted[sourceOrigin] = nextList;
+      } else {
+        delete trusted[sourceOrigin];
+      }
+      await chrome.storage.local.set({ [TRUST_NAME]: trusted });
+      return { ok: true, trustedOrigins: trusted };
+    })
+      .then(res => sendResponse(res))
       .catch(error => sendResponse({ ok: false, error: String(error.message || error) }));
     return true;
   }

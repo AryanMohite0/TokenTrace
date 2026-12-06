@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tokentrace:schema:network-dns:v1",
+  "title": "TokenTrace Network DNS Event (v1.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "producer",
+    "zeek_run_id",
+    "sensor_id",
+    "capture_interface",
+    "capture_scope",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "event_id": { "type": "string", "format": "uuid", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$" },
+    "event_type": { "type": "string", "const": "network.dns.observed" },
+    "occurred_at": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$" },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component", "version"],
+      "properties": {
+        "component": { "type": "string", "const": "docker-zeek-parser" },
+        "version": { "type": "string", "const": "2.0.0" }
+      }
+    },
+    "zeek_run_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "sensor_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "capture_interface": { "type": "string", "minLength": 1, "maxLength": 32 },
+    "capture_scope": {
+      "type": "string",
+      "enum": [
+        "docker_visible_traffic",
+        "container_originated_traffic",
+        "windows_host_outside_capture_scope",
+        "unknown_capture_scope"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query_name"],
+      "properties": {
+        "zeek_uid": { "type": ["string", "null"], "maxLength": 64 },
+        "query_name": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "query_type": { "type": ["string", "null"], "maxLength": 16 },
+        "response_code": { "type": ["string", "null"], "maxLength": 32 },
+        "answers": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "maxLength": 255 }
+        }
+      }
+    }
+  }
+}
+

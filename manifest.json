@@ -9,11 +9,13 @@
     "storage",
     "scripting",
     "webRequest",
-    "sidePanel"
+    "sidePanel",
+    "alarms"
   ],
   "optional_host_permissions": [
     "http://*/*",
-    "https://*/*"
+    "https://*/*",
+    "http://127.0.0.1/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",

@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tokentrace:schema:browser-exposure:v1",
+  "title": "TokenTrace Browser Exposure Event (v1.0)",
+  "description": "Sanitized, privacy-safe browser credential exposure event emitted by the TokenTrace Chrome MV3 extension in Developer Mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "event_type": {
+      "type": "string",
+      "const": "browser.exposure.observed"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component",
+        "version"
+      ],
+      "properties": {
+        "component": {
+          "type": "string",
+          "const": "chrome-extension"
+        },
+        "version": {
+          "type": "string",
+          "const": "2.0.0"
+        }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_origin",
+        "destination_origin",
+        "request_method",
+        "candidate_source",
+        "candidate_kind",
+        "candidate_label",
+        "match_type"
+      ],
+      "properties": {
+        "source_origin": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "pattern": "^https?://[^/?#@\\s]+$"
+        },
+        "destination_origin": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "pattern": "^https?://[^/?#@\\s]+$"
+        },
+        "request_method": {
+          "type": "string",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD",
+            "OPTIONS",
+            "OTHER"
+          ]
+        },
+        "candidate_source": {
+          "type": "string",
+          "enum": [
+            "localStorage",
+            "sessionStorage",
+            "document.cookie"
+          ]
+        },
+        "candidate_kind": {
+          "type": "string",
+          "enum": [
+            "auth_named",
+            "jwt_shaped",
+            "high_entropy_candidate"
+          ]
+        },
+        "candidate_label": {
+          "type": "string",
+          "enum": [
+            "access_token",
+            "refresh_token",
+            "id_token",
+            "auth_token",
+            "bearer_token",
+            "jwt",
+            "session_credential",
+            "high_entropy_value",
+            "credential_value"
+          ]
+        },
+        "match_type": {
+          "type": "string",
+          "enum": [
+            "exact_hmac_fingerprint",
+            "exact_canonicalized_match"
+          ]
+        }
+      }
+    }
+  }
+}
+

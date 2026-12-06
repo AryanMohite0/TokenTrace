@@ -1,14 +1,14 @@
 # TokenTrace 2.0 — System Architecture Specification
 
-> **Status:** Phase 0 Corrected Baseline (Windows Host + PrivacyLENS-Style Docker Desktop Zeek)  
+> **Status:** Phase 3 Complete (PrivacyLENS Docker Desktop Zeek 9.0.2 Integration + Hardened Streaming Parser + Sanitized Network Observations; Phase 4 Correlation & Phase 6 Gemini Not Yet Implemented)  
 > **Architecture Style:** Local-first Modular Monolith (`Chrome MV3 Extension` + `Windows Python FastAPI Companion` + `SQLite` + `Docker Desktop Zeek Container`)
 
 ---
 
 ## 1. Design Philosophy & Mode Unification
 
-- **Personal Mode (Default):** Runs 100% standalone inside the Chrome MV3 extension with zero Python, Docker, Zeek, or Gemini dependencies.
-- **Developer Mode (Explicit Opt-In):** Uses the exact same deterministic browser detection engine and layers on: `IndexedDB` sanitized outbox + `chrome.alarms` batch uploader → Windows FastAPI companion → SQLite → Docker Zeek log streaming via `ZeekLogParser` → deterministic 4-tier correlation → Exposure Replay Lab → opt-in Gemini explanations.
+- **Personal Mode (Default):** Runs 100% standalone inside the Chrome MV3 extension with zero Python, Docker, Zeek, IndexedDB outbox writes, or Gemini dependencies.
+- **Developer Mode (Explicit Opt-In):** Uses the exact same deterministic browser detection engine (`lib/core.js`, `content/scanner.js`, `background/service-worker.js`) and layers on Phase 1–3 components: `lib/events.js` (`browser.exposure.observed` v1.0) + `lib/outbox.js` (IndexedDB `tokentrace_outbox_v2`) + `lib/uploader.js` (`createHttpCompanionTransport`) → `companion/src/tokentrace/` (`127.0.0.1:8765` FastAPI + SQLite/Alembic `0002_phase3_network_zeek`) + Docker Desktop pinned Zeek 9.0.2 sensor (`zeek/zeek@sha256:3e411089...`, `--network host`, `NET_ADMIN`/`NET_RAW`, `%LOCALAPPDATA%\TokenTrace\zeek\runs\<run_id>\logs`) → `ZeekLogParser` + `NetworkObservationIngestionService`. Phases 4–6 will add deterministic 4-tier correlation, Exposure Replay Lab, and opt-in Gemini explanations.
 
 ---
 
@@ -53,23 +53,25 @@ flowchart TB
 No microservices, Redis, Kafka, Celery, Kubernetes, PostgreSQL, or Go backends.
 Dependency rule: `api/` → `application/` → `domain/` ← `infrastructure/` (plus bounded `workers/`):
 - `domain/`: Pure Python entities (`Observation`, `Finding`, `Correlation`, `Incident`, `DestinationPolicy`), deterministic correlation rules, retention rules.
-- `application/`: Use cases (`ingest_browser_event`, `ingest_network_observations`, `correlate_evidence`, `request_ai_analysis`).
-- `infrastructure/`: SQLite/SQLAlchemy 2 repos, Alembic migrations, `ZeekLogParser` streaming file adapter, Google GenAI adapter.
+- `application/`: Use cases (`ingest_browser_event`, `ingest_network_observations`, `correlate_evidence`, `ReplayLabService`, `GeminiCopilotService`).
+- `infrastructure/`: SQLite/SQLAlchemy 2 repos, Alembic migrations (`0001`–`0005`), `ZeekLogParser` streaming file adapter, `GoogleGenAiClient` (`google-genai`, strictly bounded + scrubbed runtime env key lookup).
 - `api/`: FastAPI routes (`127.0.0.1`), separate authentication paths for browser extension vs. network observation ingestion, Pydantic v2 validation.
 - `workers/`: Bounded single-process `asyncio` tasks (log-mount polling/streaming with backoff, correlation sweeps, retention pruning).
 
 ---
 
-## 4. Deterministic Cross-Layer Correlation Engine
+## 4. Deterministic Cross-Layer Correlation Engine (Implemented in Phase 4)
 
-Chrome `requestId` is never a Zeek `uid`. Correlation evaluates `capture_scope`, endpoint IP/port, hostname/DNS (`dns.log`), TLS SNI (`ssl.log`), HTTP host/method (`http.log`), and UTC timestamps (`±10s` baseline window, never sufficient alone):
+Chrome `requestId` is never a Zeek `uid`. `CorrelationService` evaluates only genuine overlapping fields between `BrowserObservation`, `ZeekRun`, and `(run_id, zeek_uid)`-grouped `NetworkObservation` records within a bounded configurable window (`10s` default, `1..300s`): exact destination host (`http.hostname`, `ssl.server_name`, or DNS-resolved IP), `conn.log` destination port + `tcp` transport, scheme/method consistency (`http`/`https` + HTTP method), and `capture_scope`. Hostname equality alone and time proximity alone never produce `correlated`.
 
-| Level | Meaning |
+| Outcome | Meaning |
 |---|---|
-| `Direct` | Genuine shared connection-level identifier (reserved for controlled lab setups) |
-| `Corroborated` | Endpoint, destination host/DNS/SNI/IP/port, and timing consistently support linkage |
-| `Contextual` | Nearby network activity within capture scope, but mapping is incomplete |
-| `Uncorrelated` | No defensible relationship or traffic outside Docker `eth0` capture scope (e.g., unrouted Windows NIC traffic) |
+| `correlated` | Single `(run_id, zeek_uid)` group satisfies host, `conn.log` port/transport, scheme/method, and time-window checks with zero contradictions |
+| `ambiguous` | 2+ `(run_id, zeek_uid)` groups satisfy all checks; all candidates retained without guessing |
+| `insufficient_evidence` | Hostname-only or DNS-only agreement without `conn.log` port/transport corroboration, or unparseable destination |
+| `outside_capture_scope` | Browser event falls outside Docker `eth0` capture visibility (`docker_visible_traffic` / `windows_host_outside_capture_scope`); never force-matched to unrelated Docker flows |
+| `uncorrelated` | In-scope telemetry (`container_originated_traffic`) had no matching flow or same-host flows contradicted port/protocol/method |
+| `network_telemetry_unavailable` | Zero Zeek network observations existed within the bounded time window |
 
 ---
 

@@ -53,32 +53,41 @@ test("Phase 6 Test A: manifest validation confirms MV3, CSP, permissions, and va
 test("Phase 6 Test B: permission model uses optional HTTP(S) host access and forbids cookies/blocking/remote scripts", async () => {
   const manifest = JSON.parse(await fs.readFile(path.join(projectRoot, "manifest.json"), "utf8"));
   assert.equal("host_permissions" in manifest, false);
-  assert.deepEqual(manifest.permissions, ["activeTab", "storage", "scripting", "webRequest", "sidePanel"]);
-  assert.deepEqual(manifest.optional_host_permissions, ["http://*/*", "https://*/*"]);
+  assert.deepEqual(manifest.permissions, ["activeTab", "storage", "scripting", "webRequest", "sidePanel", "alarms"]);
+  assert.deepEqual(manifest.optional_host_permissions, ["http://*/*", "https://*/*", "http://127.0.0.1/*"]);
   assert.equal(manifest.permissions.includes("cookies"), false);
   assert.equal(manifest.permissions.includes("webRequestBlocking"), false);
   assert.equal(manifest.permissions.includes("tabs"), false);
 
-  const rawManifest = JSON.stringify(manifest);
-  assert.equal(/https?:\/\/[^*]/i.test(rawManifest), false);
+  const withoutLoopback = JSON.stringify({
+    ...manifest,
+    optional_host_permissions: (manifest.optional_host_permissions || []).filter(p => p !== "http://127.0.0.1/*")
+  });
+  assert.equal(/https?:\/\/[^*]/i.test(withoutLoopback), false);
 });
 
-test("Phase 6 Test C: static secret persistence audit confirms no indexedDB, innerHTML, cookies API, or raw secret logging", async () => {
-  const files = [
+test("Phase 6 Test C: static secret persistence audit confirms no direct indexedDB outside outbox, no innerHTML, cookies API, or raw secret logging", async () => {
+  const nonOutboxFiles = [
     "lib/core.js",
+    "lib/events.js",
+    "lib/uploader.js",
     "content/scanner.js",
     "background/service-worker.js",
     "ui/panel.js",
     "ui/panel-helpers.js",
     "ui/panel.html"
   ];
-  for (const rel of files) {
+  for (const rel of nonOutboxFiles) {
     const content = await fs.readFile(path.join(projectRoot, rel), "utf8");
-    assert.equal(/\bindexedDB\b/i.test(content), false, `${rel} must not use indexedDB`);
+    assert.equal(/indexedDB\s*\.\s*open|globalThis\.indexedDB/i.test(content), false, `${rel} must not access indexedDB directly`);
     assert.equal(/\binnerHTML\b/.test(content), false, `${rel} must not use innerHTML`);
     assert.equal(/chrome\.cookies/.test(content), false, `${rel} must not use chrome.cookies`);
     assert.equal(/webRequestBlocking/.test(content), false, `${rel} must not use webRequestBlocking`);
   }
+  const outboxContent = await fs.readFile(path.join(projectRoot, "lib/outbox.js"), "utf8");
+  assert.equal(/\binnerHTML\b/.test(outboxContent), false);
+  assert.equal(/chrome\.cookies/.test(outboxContent), false);
+  assert.equal(/webRequestBlocking/.test(outboxContent), false);
 });
 
 test("Phase 6 Test D & H: message hardening rejects coerced tabIds/malformed inputs and enforces storage limits", async () => {
@@ -114,30 +123,30 @@ test("Phase 6 Test D & H: message hardening rejects coerced tabIds/malformed inp
     },
     permissions: {
       contains: async () => true,
-      onAdded: { addListener: () => {} },
-      onRemoved: { addListener: () => {} }
+      onAdded: { addListener: () => { } },
+      onRemoved: { addListener: () => { } }
     },
     tabs: {
       get: async id => ({ id, url: "https://app.example/home" }),
       sendMessage: async () => ({ ok: true }),
-      onUpdated: { addListener: () => {} },
-      onRemoved: { addListener: () => {} }
+      onUpdated: { addListener: () => { } },
+      onRemoved: { addListener: () => { } }
     },
     scripting: { executeScript: async () => [] },
-    sidePanel: { open: async () => {} },
-    action: { onClicked: { addListener: () => {} } },
+    sidePanel: { open: async () => { } },
+    action: { onClicked: { addListener: () => { } } },
     webRequest: {
       onBeforeRequest: {
         hasListener: () => true,
-        addListener: () => {},
-        removeListener: () => {}
+        addListener: () => { },
+        removeListener: () => { }
       }
     },
     runtime: {
       id: extId,
       getURL: p => `chrome-extension://${extId}/${p}`,
       onInstalled: { addListener: fn => onInstalled.push(fn) },
-      onStartup: { addListener: () => {} },
+      onStartup: { addListener: () => { } },
       onMessage: { addListener: fn => runtimeMessages.push(fn) },
       sendMessage: async (message, sender) => {
         for (const fn of runtimeMessages) {
@@ -199,14 +208,82 @@ test("Phase 6 Test F: request parser enforces 100 KiB limit and safe malformed/b
   assert.deepEqual(extractRequestCandidates({ url: "https://collector.example", requestBody: { raw: [{ bytes: new Uint8Array([0xff, 0x00]).buffer }] } }), []);
 });
 
-test("Phase 6 Test I: dependency hygiene confirms zero runtime or dev dependencies", async () => {
+test("Phase 7 Build & Dependency Hygiene: approved React/Vite stack only and local-only dist/extension bundle", async () => {
   const pkg = JSON.parse(await fs.readFile(path.join(projectRoot, "package.json"), "utf8"));
-  assert.equal(pkg.dependencies, undefined);
-  assert.equal(pkg.devDependencies, undefined);
-  await assert.rejects(() => fs.access(path.join(projectRoot, "node_modules")));
+  const allowedDeps = new Set(["react", "react-dom", "lucide-react"]);
+  const allowedDevDeps = new Set([
+    "vite",
+    "@vitejs/plugin-react",
+    "vitest",
+    "jsdom",
+    "@testing-library/react",
+    "@testing-library/jest-dom",
+    "playwright-core"
+  ]);
+  for (const name of Object.keys(pkg.dependencies || {})) {
+    assert.ok(allowedDeps.has(name), `Unapproved runtime dependency: ${name}`);
+  }
+  for (const name of Object.keys(pkg.devDependencies || {})) {
+    assert.ok(allowedDevDeps.has(name), `Unapproved dev dependency: ${name}`);
+  }
+  await assert.doesNotReject(() => fs.access(path.join(projectRoot, "package-lock.json")));
+
+  const distRoot = path.join(projectRoot, "dist", "extension");
+  await assert.doesNotReject(() => fs.access(path.join(distRoot, "manifest.json")));
+  await assert.doesNotReject(() => fs.access(path.join(distRoot, "ui", "panel.html")));
+  await assert.doesNotReject(() => fs.access(path.join(distRoot, "background", "service-worker.js")));
+  await assert.doesNotReject(() => fs.access(path.join(distRoot, "content", "scanner.js")));
+  await assert.doesNotReject(() => fs.access(path.join(distRoot, "lib", "core.js")));
+
+  const distManifest = JSON.parse(await fs.readFile(path.join(distRoot, "manifest.json"), "utf8"));
+  assert.equal(distManifest.side_panel?.default_path, "ui/panel.html");
+
+  const panelHtml = await fs.readFile(path.join(distRoot, "ui", "panel.html"), "utf8");
+  assert.match(panelHtml, /\.\/assets\/panel-[^"]+\.js/);
+  assert.match(panelHtml, /\.\/assets\/[^"]+\.css/);
+  assert.equal(/@vite\/client|localhost:5173/i.test(panelHtml), false, "Built panel.html must not point to Vite dev server");
+  assert.equal(/https?:\/\//i.test(panelHtml), false, "Built panel.html must not reference remote HTTP(S) resources");
+  assert.equal(/<script[^>]*>\s*[^<\s]/i.test(panelHtml), false, "Built panel.html must not embed inline scripts");
+
+  const builtAssetMatches = [...panelHtml.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)];
+  assert.ok(builtAssetMatches.length >= 2, "Built panel.html must link local JS and CSS bundle assets");
+  for (const [, relAsset] of builtAssetMatches) {
+    await assert.doesNotReject(() => fs.access(path.join(distRoot, "ui", relAsset)));
+  }
+
+  // Verify zero dangerouslySetInnerHTML or innerHTML in src/panel/
+  const walkSrc = async dir => {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        await walkSrc(full);
+      } else if (/\.(js|jsx|html|css)$/i.test(ent.name)) {
+        const txt = await fs.readFile(full, "utf8");
+        assert.equal(/\binnerHTML\b|dangerouslySetInnerHTML/.test(txt), false, `Forbidden DOM injection pattern in ${full}`);
+      }
+    }
+  };
+  await walkSrc(path.join(projectRoot, "src", "panel"));
+
+  // Verify dist/extension excludes dev/test/backend artifacts
+  const distEntries = [];
+  const collectDist = async dir => {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      const rel = path.relative(distRoot, full).replace(/\\/g, "/");
+      distEntries.push(rel);
+      if (ent.isDirectory()) await collectDist(full);
+    }
+  };
+  await collectDist(distRoot);
+  for (const rel of distEntries) {
+    assert.equal(/^(tests|demo|companion|docs|node_modules|\.git)(\/|$)|\.env$/i.test(rel), false, `Forbidden artifact in dist/extension: ${rel}`);
+  }
 });
 
-test("Phase 6 Test J: release candidate folder and ZIP contain required extension files and zero dev/test artifacts", async () => {
+test("Phase 6 Test J: preserved v0.1.0 release archive and untouched core modules remain intact with zero dev/test artifacts", async () => {
   const zipBuf = await fs.readFile(releaseZip);
   const entryNames = readZipEntryNames(zipBuf);
 
@@ -225,12 +302,29 @@ test("Phase 6 Test J: release candidate folder and ZIP contain required extensio
     "TokenTrace-0.1.0/docs/PHASE5_VALIDATION_REPORT.md"
   ];
 
+  const unchangedCoreFiles = [
+    "content/scanner.js",
+    "lib/core.js",
+    "docs/THREAT_MODEL.md",
+    "docs/PHASE_PLAN.md",
+    "docs/PHASE5_VALIDATION_REPORT.md"
+  ];
+
+  // Confirm TokenTrace-0.1.0/README.md remains preserved in both release folder and release ZIP,
+  // while root README.md has evolved to document TokenTrace 2.0.
+  await assert.doesNotReject(() => fs.access(path.join(releaseDir, "README.md")));
+  const rootReadme = await fs.readFile(path.join(projectRoot, "README.md"), "utf8");
+  assert.match(rootReadme, /TokenTrace 2\.0/);
+
   for (const req of required) {
     assert.ok(entryNames.includes(req), `Missing required release ZIP entry: ${req}`);
     const rel = req.replace("TokenTrace-0.1.0/", "");
-    const srcBytes = await fs.readFile(path.join(projectRoot, rel));
-    const relBytes = await fs.readFile(path.join(releaseDir, rel));
-    assert.equal(Buffer.compare(srcBytes, relBytes), 0, `Release directory file mismatch: ${rel}`);
+    await assert.doesNotReject(() => fs.access(path.join(releaseDir, rel)));
+    if (unchangedCoreFiles.includes(rel)) {
+      const srcBytes = await fs.readFile(path.join(projectRoot, rel));
+      const relBytes = await fs.readFile(path.join(releaseDir, rel));
+      assert.equal(Buffer.compare(srcBytes, relBytes), 0, `Untouched v0.1 module mismatch: ${rel}`);
+    }
   }
 
   for (const name of entryNames) {

@@ -1,0 +1,26 @@
+@media (max-width: 350px) {
+  .tt-shell {
+    padding: 9px 8px 16px;
+    gap: 10px;
+  }
+
+  .glass-card,
+  .glass-card-strong {
+    padding: 11px;
+    border-radius: 15px;
+  }
+
+  .tt-kv-grid {
+    grid-template-columns: 82px minmax(0, 1fr);
+    gap: 4px 6px;
+  }
+
+  .tt-actions {
+    gap: 6px;
+  }
+
+  .tt-btn {
+    padding: 6px 10px;
+  }
+}
+

@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tokentrace:schema:exposure-correlation:v1",
+  "title": "TokenTrace Deterministic Exposure Correlation (v1.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "correlation_id",
+    "event_type",
+    "evaluated_at",
+    "producer",
+    "browser_event_id",
+    "outcome",
+    "capture_scope",
+    "provenance"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "correlation_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "event_type": { "type": "string", "const": "exposure.correlation.created" },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component", "version"],
+      "properties": {
+        "component": { "type": "string", "const": "correlation-engine" },
+        "version": { "type": "string", "const": "2.0.0" }
+      }
+    },
+    "browser_event_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "zeek_run_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "correlated",
+        "ambiguous",
+        "uncorrelated",
+        "insufficient_evidence",
+        "outside_capture_scope",
+        "network_telemetry_unavailable"
+      ]
+    },
+    "capture_scope": {
+      "type": "string",
+      "enum": [
+        "docker_visible_traffic",
+        "container_originated_traffic",
+        "windows_host_outside_capture_scope",
+        "unknown_capture_scope"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_version",
+        "time_window_seconds",
+        "evidence_status",
+        "candidates_truncated",
+        "matched_signals",
+        "unavailable_fields",
+        "contradictions",
+        "candidate_count",
+        "candidate_run_ids",
+        "candidate_zeek_uids",
+        "candidate_network_event_ids",
+        "explanation"
+      ],
+      "properties": {
+        "rule_version": { "type": "string", "const": "1.0" },
+        "time_window_seconds": { "type": "integer", "minimum": 1, "maximum": 300 },
+        "evidence_status": {
+          "type": "string",
+          "enum": ["active", "source_expired", "not_applicable"]
+        },
+        "candidates_truncated": { "type": "boolean" },
+        "matched_signals": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "unavailable_fields": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "contradictions": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "candidate_count": { "type": "integer", "minimum": 0 },
+        "candidate_run_ids": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "candidate_zeek_uids": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "candidate_network_event_ids": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+          }
+        },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 512 }
+      }
+    }
+  }
+}

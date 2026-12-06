@@ -1,0 +1,18 @@
+# TokenTrace 2.0 Reference Docker Desktop Zeek Service (PrivacyLENS Pattern)
+# Note: TokenTrace companion runs Zeek containers per-run via DockerClient with unique
+# container names (tokentrace-zeek-<run_id>) and per-run Windows bind mounts.
+services:
+  zeek:
+    image: zeek/zeek@sha256:3e411089767bdcb3c5e6c07c1326d8bbad95a7a5515c7fc345ca48373ca66366
+    container_name: tokentrace-zeek-sensor
+    network_mode: "host"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    working_dir: /zeek/logs
+    entrypoint: ["zeek"]
+    command: ["-C", "-i", "eth0", "local", "/opt/tokentrace/tokentrace.zeek"]
+    volumes:
+      - ./zeek/tokentrace.zeek:/opt/tokentrace/tokentrace.zeek:ro
+      - ${TOKENTRACE_ZEEK_LOGS_DIR:-./logs}:/zeek/logs:rw
+

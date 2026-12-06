@@ -77,3 +77,126 @@ export const NEXT_STEP_GUIDANCE = [
   "Only trust a destination for this site after verifying the relationship."
 ];
 
+export function formatDeveloperOutboxSummary(developerMode, outbox, companion = null) {
+  const enabled = Boolean(developerMode?.enabled);
+  const available = outbox?.available !== false;
+  const queuedCount = Math.max(0, Number(outbox?.queuedCount) || 0);
+  const overflowCount = Math.max(0, Number(outbox?.overflowCount) || 0);
+  const expiredCount = Math.max(0, Number(outbox?.expiredCount) || 0);
+  const isFull = Boolean(outbox?.isFull);
+  const compStatus = companion?.status === "connected"
+    ? "connected"
+    : companion?.status === "unavailable"
+      ? "unavailable"
+      : companion?.status === "expired"
+        ? "expired"
+        : "disconnected";
+
+  if (!enabled) {
+    return {
+      enabled: false,
+      companionStatus: compStatus,
+      companionText: compStatus === "connected"
+        ? "Connected"
+        : compStatus === "unavailable"
+          ? "Companion unavailable"
+          : compStatus === "expired"
+            ? "Session expired"
+            : "Companion disconnected",
+      pillText: "DISABLED",
+      pillClass: "idle",
+      statusText: "Developer integration disabled",
+      detailText: queuedCount > 0
+        ? `Personal Mode runs independently. ${queuedCount} previously queued sanitized event(s) remain stored locally.`
+        : "Personal Mode runs independently without Python, Docker, or Zeek. No events are queued or transmitted.",
+      overflowWarning: "",
+      queuedCount,
+      overflowCount,
+      expiredCount
+    };
+  }
+
+  const companionText = compStatus === "connected"
+    ? "Connected"
+    : compStatus === "unavailable"
+      ? "Companion unavailable"
+      : compStatus === "expired"
+        ? "Session expired"
+        : "Companion disconnected";
+
+  if (compStatus === "unavailable") {
+    return {
+      enabled: true,
+      companionStatus: compStatus,
+      companionText,
+      pillText: queuedCount > 0 ? "QUEUED (OFFLINE)" : "OFFLINE",
+      pillClass: "error",
+      statusText: "Local companion unreachable",
+      detailText: queuedCount > 0
+        ? `Paired session is preserved, and ${queuedCount} sanitized event(s) stay safely queued in IndexedDB until 127.0.0.1:8765 is reachable.`
+        : "Paired session is preserved, but local companion (127.0.0.1:8765) is not reachable right now.",
+      overflowWarning: "",
+      queuedCount,
+      overflowCount,
+      expiredCount
+    };
+  }
+
+  if (!available || isFull || overflowCount > 0) {
+    const overflowWarning = !available
+      ? "Local IndexedDB outbox is currently unavailable. Local Personal Mode findings continue to work normally."
+      : isFull
+        ? `Outbox capacity reached (${queuedCount}/${Number(outbox?.maxQueuedEvents) || 500}). New Developer Mode events are rejected rather than silently dropping queued events; overflow count: ${overflowCount}.`
+        : `Outbox overflow recorded (${overflowCount} rejected event(s)). Queued events are preserved until acknowledged or expired.`;
+    return {
+      enabled: true,
+      companionStatus: compStatus,
+      companionText,
+      pillText: isFull || !available ? "OUTBOX LIMIT" : "QUEUED",
+      pillClass: isFull || !available ? "error" : "warn",
+      statusText: "Outbox full or unavailable",
+      detailText: "Sanitized findings are preserved locally until acknowledged by the paired companion.",
+      overflowWarning,
+      queuedCount,
+      overflowCount,
+      expiredCount
+    };
+  }
+
+  if (queuedCount > 0) {
+    return {
+      enabled: true,
+      companionStatus: compStatus,
+      companionText,
+      pillText: "QUEUED",
+      pillClass: "warn",
+      statusText: "Events queued locally",
+      detailText: compStatus === "connected"
+        ? `${queuedCount} sanitized metadata event(s) queued locally for authenticated companion upload.`
+        : `${queuedCount} sanitized metadata event(s) queued locally (${companionText.toLowerCase()}).`,
+      overflowWarning: "",
+      queuedCount,
+      overflowCount,
+      expiredCount
+    };
+  }
+
+  return {
+    enabled: true,
+    companionStatus: compStatus,
+    companionText,
+    pillText: compStatus === "connected" ? "CONNECTED" : "OPTED IN",
+    pillClass: "active",
+    statusText: compStatus === "connected"
+      ? "Developer integration enabled; companion connected"
+      : "Developer integration enabled; companion not connected",
+    detailText: compStatus === "connected"
+      ? "Sanitized exposure metadata uploads over authenticated loopback (127.0.0.1). Raw credentials, bodies, and HMAC fingerprints stay excluded."
+      : "Completed sanitized findings queue locally in IndexedDB until you pair the local Python companion.",
+    overflowWarning: "",
+    queuedCount,
+    overflowCount,
+    expiredCount
+  };
+}
+

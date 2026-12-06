@@ -59,6 +59,132 @@
       <div id="alerts" class="alerts"></div>
     </section>
 
+    <section class="dev-section" aria-labelledby="devHeading">
+      <div class="section-head dev-head">
+        <div>
+          <div class="eyebrow">DEVELOPER MODE (OPT-IN)</div>
+          <h2 id="devHeading">Companion event outbox</h2>
+        </div>
+        <span id="devStatusPill" class="pill idle" role="status" aria-live="polite">DISABLED</span>
+      </div>
+      <p id="devStatusText" class="dev-copy">Developer integration disabled</p>
+      <p id="devDetailText" class="dev-subcopy">Personal Mode runs independently without Python, Docker, or Zeek. No events are queued or transmitted.</p>
+      <div id="devOverflowBanner" class="feedback-banner warn" role="status" aria-live="polite" hidden></div>
+      <div id="devStatsLine" class="dev-stats">Queued: 0 · Expired: 0 · Overflow: 0</div>
+      <div class="actions dev-actions">
+        <button id="devToggleBtn" type="button" class="button secondary-small">Enable Developer Mode</button>
+        <button id="devClearOutboxBtn" type="button" class="text-button" hidden>Delete queued events</button>
+      </div>
+
+      <div id="companionBlock" class="companion-block" hidden>
+        <div class="companion-row">
+          <span class="companion-label">Local companion:</span>
+          <strong id="companionStatusText">Companion disconnected</strong>
+        </div>
+        <div class="actions dev-actions">
+          <button id="pairCompanionBtn" type="button" class="button primary-small">Pair companion</button>
+          <button id="flushOutboxBtn" type="button" class="button secondary-small" hidden>Sync queued events</button>
+          <button id="disconnectCompanionBtn" type="button" class="button secondary-small" hidden>Disconnect</button>
+        </div>
+        <div id="pairPromptBox" class="confirm-box" hidden>
+          <p class="confirm-copy">Enter the one-time pairing code shown by the local companion on loopback 127.0.0.1:8765. Session bearer tokens stay in session storage only.</p>
+          <input id="pairingCodeInput" type="password" class="pairing-input" autocomplete="off" maxlength="20" placeholder="XXXX-XXXX" aria-label="One-time pairing code">
+          <div class="confirm-actions">
+            <button id="submitPairBtn" type="button" class="button primary-small">Connect</button>
+            <button id="cancelPairBtn" type="button" class="button secondary-small">Cancel</button>
+          </div>
+        </div>
+
+        <div id="sensorBlock" class="sensor-block" hidden>
+          <div class="companion-row">
+            <span class="companion-label">Docker Zeek sensor:</span>
+            <strong id="sensorStateText">Sensor stopped</strong>
+          </div>
+          <p id="sensorMetaText" class="dev-subcopy">Docker: checking · Zeek: checking · Scope: docker_visible_traffic</p>
+          <p id="sensorScopeNotice" class="dev-subcopy">Captures Docker-routed eth0 traffic only. Ordinary Windows-host Chrome traffic is outside capture scope.</p>
+          <div class="actions dev-actions">
+            <button id="sensorStartBtn" type="button" class="button secondary-small">Start capture</button>
+            <button id="sensorStopBtn" type="button" class="button secondary-small" hidden>Stop capture</button>
+            <button id="sensorRefreshBtn" type="button" class="text-button">Refresh sensor</button>
+          </div>
+        </div>
+        <div id="timelineBlock" class="timeline-block" hidden>
+          <div class="companion-row">
+            <span class="companion-label">Evidence correlation:</span>
+            <strong id="timelineSummaryText">Not loaded</strong>
+          </div>
+          <p class="dev-subcopy">Deterministic cross-layer matching retains explicit capture-scope provenance and never guesses matches.</p>
+          <div class="timeline-controls">
+            <select id="timelineOutcomeFilter" class="timeline-select" aria-label="Filter timeline by outcome">
+              <option value="">All outcomes</option>
+              <option value="correlated">Correlated</option>
+              <option value="ambiguous">Ambiguous</option>
+              <option value="outside_capture_scope">Outside capture scope</option>
+              <option value="insufficient_evidence">Insufficient evidence</option>
+              <option value="uncorrelated">Uncorrelated</option>
+              <option value="network_telemetry_unavailable">Telemetry unavailable</option>
+            </select>
+          </div>
+          <div class="actions dev-actions">
+            <button id="correlateRunBtn" type="button" class="button secondary-small">Run correlation</button>
+            <button id="timelineRefreshBtn" type="button" class="text-button">Load timeline</button>
+          </div>
+          <div id="labSummaryBox" class="lab-summary">
+            <div class="companion-row">
+              <span class="companion-label">Lab session:</span>
+              <strong id="labSessionText">Not started</strong>
+            </div>
+            <p id="labEvidenceText" class="dev-subcopy">Browser: 0 · Independent Zeek: 0 · Conf. correlated: 0</p>
+            <p class="dev-subcopy">Track A (Chrome loopback) and Track B (Docker eth0) remain independent; session grouping never implies correlation.</p>
+            <div class="actions dev-actions">
+              <button id="labSessionBtn" type="button" class="text-button">New lab session</button>
+              <button id="labDockerReplayBtn" type="button" class="button secondary-small">Run Docker replay</button>
+            </div>
+          </div>
+          <div id="aiCopilotBlock" class="ai-block">
+            <div class="companion-row">
+              <span class="companion-label">Gemini Copilot (opt-in):</span>
+              <strong id="aiStatusText">Preview local / disabled</strong>
+            </div>
+            <p class="dev-subcopy">Optional explanation only. Deterministic verdicts never rely on AI, and raw secrets never leave your machine.</p>
+            <div class="timeline-controls">
+              <select id="aiIncidentSelect" class="timeline-select" aria-label="Select browser incident for sanitized preview">
+                <option value="">Load timeline to select incident</option>
+              </select>
+            </div>
+            <div class="actions dev-actions">
+              <button id="aiPreviewBtn" type="button" class="button secondary-small">Preview sanitized evidence</button>
+            </div>
+            <div id="aiConsentBox" class="confirm-box" hidden>
+              <p id="aiPreviewText" class="confirm-copy"></p>
+              <div class="confirm-actions">
+                <button id="aiConfirmAnalyzeBtn" type="button" class="button primary-small">Approve &amp; ask Gemini</button>
+                <button id="aiCancelAnalyzeBtn" type="button" class="button secondary-small">Cancel</button>
+              </div>
+            </div>
+            <div id="aiResultBox" class="ai-result" hidden></div>
+          </div>
+          <div id="timelineList" class="timeline-list"></div>
+        </div>
+      </div>
+
+      <div id="devOptInConfirm" class="confirm-box" hidden>
+        <p class="confirm-copy">Personal Mode continues working without this feature. Enabling Developer Mode queues completed, sanitized exposure metadata locally in IndexedDB. Raw credentials, request bodies, and HMAC fingerprints are excluded, and no events are sent to any external service during Phase 1.</p>
+        <div class="confirm-actions">
+          <button id="confirmDevEnableBtn" type="button" class="button primary-small">Confirm opt-in</button>
+          <button id="cancelDevEnableBtn" type="button" class="button secondary-small">Cancel</button>
+        </div>
+      </div>
+
+      <div id="devDisableConfirm" class="confirm-box" hidden>
+        <p id="devDisableCopy" class="confirm-copy">Developer integration is disabled and new findings will not be queued. Delete queued sanitized events from IndexedDB, or keep them stored locally? Existing v0.1 finding history stays intact.</p>
+        <div class="confirm-actions">
+          <button id="confirmDevClearBtn" type="button" class="button danger-small">Delete queued events</button>
+          <button id="keepDevQueueBtn" type="button" class="button secondary-small">Keep queued events</button>
+        </div>
+      </div>
+    </section>
+
     <details class="coverage-note">
       <summary>Coverage and limitations</summary>
       <p>TokenTrace inspects JavaScript-readable cookies, localStorage, and sessionStorage alongside supported HTTP(S) URLs, form data, and bounded request bodies. It does not read HttpOnly cookies, Authorization headers, WebSocket frames, WebRTC data, encrypted payloads, or subframe requests, and it does not block requests.</p>
