@@ -1,0 +1,14 @@
+{
+  "name": "tokentrace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first browser credential exposure monitor",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "demo": "node demo/server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
