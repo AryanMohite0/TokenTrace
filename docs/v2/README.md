@@ -44,4 +44,5 @@ Version 2 extends the local MV3 credential exposure monitor with an opt-in Pytho
 | [BACKEND_CONNECTIVITY_RECOVERY_REPORT.md](BACKEND_CONNECTIVITY_RECOVERY_REPORT.md) | Alembic `0001`->`0005` recovery, SW live health probe & connectivity E2E |
 | [REACT_EXTENSION_INTEGRATION_REPORT.md](REACT_EXTENSION_INTEGRATION_REPORT.md) | React side-panel MV3 integration, dev preview vs fail-closed production runtime |
 | [REPOSITORY_CLEANUP_REPORT.md](REPOSITORY_CLEANUP_REPORT.md) | Git hygiene, `.gitignore`, README/docs consolidation & source audit |
+| [README_SHOWCASE_COMPLETION_REPORT.md](README_SHOWCASE_COMPLETION_REPORT.md) | Technical showcase README, animated architecture GIF, UI screenshots & Mermaid diagrams |
 

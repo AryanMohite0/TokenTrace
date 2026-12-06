@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="TokenTrace Logo">
+  <defs>
+    <linearGradient id="ttShieldBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF1F6"/>
+      <stop offset="55%" stop-color="#FBE5EE"/>
+      <stop offset="100%" stop-color="#F6C9DF"/>
+    </linearGradient>
+    <linearGradient id="ttShieldStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E879A8"/>
+      <stop offset="100%" stop-color="#B93C78"/>
+    </linearGradient>
+    <linearGradient id="ttWave" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#49283B"/>
+      <stop offset="55%" stop-color="#B93C78"/>
+      <stop offset="100%" stop-color="#E879A8"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#ttShieldBg)" stroke="url(#ttShieldStroke)" stroke-width="4"/>
+  <path d="M64 21 L98 34 V63 C98 84.5 83.4 102.3 64 109 C44.6 102.3 30 84.5 30 63 V34 Z" fill="#FFFFFF" fill-opacity="0.88" stroke="url(#ttShieldStroke)" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M40 65 H51 L57 50 L64 78 L71 57 L76 65 H88" fill="none" stroke="url(#ttWave)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="88" cy="65" r="4.5" fill="#B93C78"/>
+  <circle cx="64" cy="38" r="4" fill="#E879A8"/>
+</svg>
+

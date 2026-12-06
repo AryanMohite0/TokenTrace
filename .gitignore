@@ -8,6 +8,7 @@ build/
 out/
 .vite/
 **/.vite/
+.vercel/
 
 # JS package manager logs & caches
 npm-debug.log*
@@ -105,3 +106,4 @@ $RECYCLE.BIN/
 .vscode/*
 !.vscode/settings.json
 !.vscode/extensions.json
+

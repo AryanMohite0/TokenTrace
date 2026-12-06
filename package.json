@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:extension": "vite build",
+    "build:vercel": "vite build --config vite.vercel.config.js",
     "test:react": "vitest run",
     "test": "vite build && node --test tests/*.test.mjs && vitest run",
     "demo": "node demo/server.mjs"
