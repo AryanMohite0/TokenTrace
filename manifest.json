@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "TokenTrace — Local Credential Exposure Monitor",
+  "version": "0.1.0",
+  "description": "Detects when browser-accessible login credentials appear in outbound requests to unapproved origins. All credential matching stays local.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting",
+    "webRequest",
+    "sidePanel"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open TokenTrace"
+  },
+  "side_panel": {
+    "default_path": "ui/panel.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  }
+}

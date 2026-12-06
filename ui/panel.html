@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TokenTrace</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand-mark" aria-hidden="true">T</div>
+      <div class="brand-group">
+        <div class="brand">TOKENTRACE</div>
+        <div class="tagline">LOCAL CREDENTIAL EXPOSURE MONITOR</div>
+      </div>
+      <span id="statusPill" class="pill idle" role="status" aria-live="polite">IDLE</span>
+    </header>
+
+    <section class="hero" aria-labelledby="siteName">
+      <div class="eyebrow">ACTIVE TAB</div>
+      <h1 id="siteName">No site selected</h1>
+      <p id="siteHint" aria-live="polite">Monitoring is not active for this tab. Enable monitoring to inspect supported outbound requests.</p>
+      <div class="actions">
+        <button id="enableBtn" type="button" class="button primary">Enable monitoring</button>
+        <button id="stopBtn" type="button" class="button secondary" disabled>Stop</button>
+      </div>
+      <div id="feedbackBanner" class="feedback-banner" role="status" aria-live="polite" hidden></div>
+      <div class="permission-note">TokenTrace requests HTTP/HTTPS website access only when you enable monitoring, because Chrome requires permission for both this tab and external request destinations it contacts. Credential matching stays inside this browser.</div>
+    </section>
+
+    <section class="stats" aria-label="Monitoring summary">
+      <div class="stat"><strong id="candidateCount">0</strong><span>Candidate sources</span></div>
+      <div class="stat"><strong id="alertCount">0</strong><span>Site findings</span></div>
+    </section>
+
+    <section class="findings-section" aria-labelledby="findingsHeading">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">INVESTIGATION</div>
+          <h2 id="findingsHeading">Recent findings for this site</h2>
+        </div>
+        <button id="clearBtn" type="button" class="text-button">Clear all finding history</button>
+      </div>
+
+      <div id="clearConfirm" class="confirm-box" hidden>
+        <p class="confirm-copy">This clears stored finding history for <strong>all websites</strong>. It does not stop active monitoring or revoke trusted destinations.</p>
+        <div class="confirm-actions">
+          <button id="confirmClearBtn" type="button" class="button danger-small">Confirm clear all</button>
+          <button id="cancelClearBtn" type="button" class="button secondary-small">Cancel</button>
+        </div>
+      </div>
+
+      <div id="emptyState" class="empty-state">
+        <div id="emptyIcon" class="empty-icon" aria-hidden="true">○</div>
+        <strong id="emptyTitle">No matching exposure observed</strong>
+        <span id="emptyBody">TokenTrace has not observed a matching credential-like value in the supported request data inspected for this website. This does not prove that no credential exposure occurred.</span>
+      </div>
+      <div id="alerts" class="alerts"></div>
+    </section>
+
+    <details class="coverage-note">
+      <summary>Coverage and limitations</summary>
+      <p>TokenTrace inspects JavaScript-readable cookies, localStorage, and sessionStorage alongside supported HTTP(S) URLs, form data, and bounded request bodies. It does not read HttpOnly cookies, Authorization headers, WebSocket frames, WebRTC data, encrypted payloads, or subframe requests, and it does not block requests.</p>
+    </details>
+
+    <footer>
+      <button id="rescanBtn" type="button" class="text-button" disabled>Rescan credentials</button>
+      <span>v0.1.0 · Detection only</span>
+    </footer>
+  </main>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
