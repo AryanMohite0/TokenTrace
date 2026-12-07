@@ -141,7 +141,7 @@ Both workspaces share the exact same deterministic browser detection core ([`lib
 
 ---
 
-## 9. Interconnected Master Architecture Diagram
+## 9. Architecture Diagram
 
 ```mermaid
 flowchart TB
