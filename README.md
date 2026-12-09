@@ -667,14 +667,14 @@ Derived directly from [`docs/v2/IMPLEMENTATION_ROADMAP.md`](docs/v2/IMPLEMENTATI
 | Phase | Milestone | Status | Completion Report |
 |---|---|---|---|
 | **Phase 0** | Architecture specs, ADRs, PrivacyLENS Docker feasibility | Done | [`PHASE0_COMPLETION_REPORT.md`](docs/v2/PHASE0_COMPLETION_REPORT.md) |
-| **Phase 1** | Event contract `browser-exposure.v1`, IndexedDB outbox & uploader | Done (Automated Verified) | [`PHASE1_COMPLETION_REPORT.md`](docs/v2/PHASE1_COMPLETION_REPORT.md) |
-| **Phase 2** | Loopback FastAPI companion, SQLite `0001`, pairing & `tokentrace` CLI | Done (Live Uvicorn Verified) | [`PHASE2_COMPLETION_REPORT.md`](docs/v2/PHASE2_COMPLETION_REPORT.md) |
-| **Phase 3** | Pinned Docker Desktop Zeek `9.0.2` runner, parser & `0002` migration | Done (Live Docker Verified) | [`PHASE3_COMPLETION_REPORT.md`](docs/v2/PHASE3_COMPLETION_REPORT.md) |
-| **Phase 4** | Conservative correlation engine, SQL timeline, hardening (`0003`/`0004`) | Done (Hardened & Audited) | [`PHASE4_COMPLETION_REPORT.md`](docs/v2/PHASE4_COMPLETION_REPORT.md) |
-| **Phase 5** | Two-track Exposure Replay Lab (Track A loopback + Track B Docker) | Done (Scope Verified) | [`PHASE5_COMPLETION_REPORT.md`](docs/v2/PHASE5_COMPLETION_REPORT.md) |
-| **Phase 6** | Opt-in consent-gated Gemini Copilot & `0005` migration | Done (Automated + Live Gemini Tested) | [`PHASE6_COMPLETION_REPORT.md`](docs/v2/PHASE6_COMPLETION_REPORT.md) |
-| **Phase 7** | React 19 glassmorphism UI, Chrome MV3 integration, Vercel web showcase & cleanup | Done (Build/Unit/Chrome QA Verified; Manual `chrome://extensions` Load Pending) | [`PHASE7_COMPLETION_REPORT.md`](docs/v2/PHASE7_COMPLETION_REPORT.md) |
-| **Phase 8** | Production `v2.0.0` packaging, benchmarks & interactive desktop Chrome E2E | Planned / Next | Pending |
+| **P1** | Event contract `browser-exposure.v1`, IndexedDB outbox & uploader | Done (Automated Verified) | [`PHASE1_COMPLETION_REPORT.md`](docs/v2/PHASE1_COMPLETION_REPORT.md) |
+| **P2** | Loopback FastAPI companion, SQLite `0001`, pairing & `tokentrace` CLI | Done (Live Uvicorn Verified) | [`PHASE2_COMPLETION_REPORT.md`](docs/v2/PHASE2_COMPLETION_REPORT.md) |
+| **P3** | Pinned Docker Desktop Zeek `9.0.2` runner, parser & `0002` migration | Done (Live Docker Verified) | [`PHASE3_COMPLETION_REPORT.md`](docs/v2/PHASE3_COMPLETION_REPORT.md) |
+| **P4** | Conservative correlation engine, SQL timeline, hardening (`0003`/`0004`) | Done (Hardened & Audited) | [`PHASE4_COMPLETION_REPORT.md`](docs/v2/PHASE4_COMPLETION_REPORT.md) |
+| **P5** | Two-track Exposure Replay Lab (Track A loopback + Track B Docker) | Done (Scope Verified) | [`PHASE5_COMPLETION_REPORT.md`](docs/v2/PHASE5_COMPLETION_REPORT.md) |
+| **P6** | Opt-in consent-gated Gemini Copilot & `0005` migration | Done (Automated + Live Gemini Tested) | [`PHASE6_COMPLETION_REPORT.md`](docs/v2/PHASE6_COMPLETION_REPORT.md) |
+| **P7** | React 19 glassmorphism UI, Chrome MV3 integration, Vercel web showcase & cleanup | Done (Build/Unit/Chrome QA Verified; Manual `chrome://extensions` Load Pending) | [`PHASE7_COMPLETION_REPORT.md`](docs/v2/PHASE7_COMPLETION_REPORT.md) |
+| **P8** | Production `v2.0.0` packaging, benchmarks & interactive desktop Chrome E2E | Planned / Next | Pending |
 
 ---
 
