@@ -1,7 +1,5 @@
 # Contributing to TokenTrace
 
-Thank you for helping improve TokenTrace. Please follow these guidelines to preserve security invariants, isolation guarantees, and clean Git hygiene.
-
 ## Development Workflow
 
 1. Work from the active integration branch (`v2-dev` for TokenTrace 2.0 changes) and keep pull requests focused.
