@@ -666,7 +666,7 @@ Derived directly from [`docs/v2/IMPLEMENTATION_ROADMAP.md`](docs/v2/IMPLEMENTATI
 
 | Phase | Milestone | Status | Completion Report |
 |---|---|---|---|
-| **Phase 0** | Architecture specs, ADRs, PrivacyLENS Docker feasibility | Done | [`PHASE0_COMPLETION_REPORT.md`](docs/v2/PHASE0_COMPLETION_REPORT.md) |
+| **P0** | Architecture specs, ADRs, PrivacyLENS Docker feasibility | Done | [`PHASE0_COMPLETION_REPORT.md`](docs/v2/PHASE0_COMPLETION_REPORT.md) |
 | **P1** | Event contract `browser-exposure.v1`, IndexedDB outbox & uploader | Done (Automated Verified) | [`PHASE1_COMPLETION_REPORT.md`](docs/v2/PHASE1_COMPLETION_REPORT.md) |
 | **P2** | Loopback FastAPI companion, SQLite `0001`, pairing & `tokentrace` CLI | Done (Live Uvicorn Verified) | [`PHASE2_COMPLETION_REPORT.md`](docs/v2/PHASE2_COMPLETION_REPORT.md) |
 | **P3** | Pinned Docker Desktop Zeek `9.0.2` runner, parser & `0002` migration | Done (Live Docker Verified) | [`PHASE3_COMPLETION_REPORT.md`](docs/v2/PHASE3_COMPLETION_REPORT.md) |
